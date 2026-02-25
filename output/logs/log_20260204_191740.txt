@@ -1,0 +1,26 @@
+=== Violence Detection Log - 2026-02-04 19:17:40.444569 ===
+
+
+============================================================
+ALERT #1 - VIOLENCE DETECTED
+Time: 2026-02-04 19:17:51
+Frame: 31
+Violence Score: 0.71
+People Detected: 2
+Intensity: 15729
+Rapid Movement: True
+Erratic Pattern: True
+Components: {'sustained_motion': 0.8, 'intensity': 0.5243033333333333, 'multiple_regions': np.float64(0.5777777777777778), 'erratic_movement': 1.0}
+============================================================
+
+============================================================
+ALERT #2 - VIOLENCE DETECTED
+Time: 2026-02-04 19:18:00
+Frame: 61
+Violence Score: 0.90
+People Detected: 1
+Intensity: 41408
+Rapid Movement: True
+Erratic Pattern: False
+Components: {'sustained_motion': 1.0, 'intensity': 1.0, 'multiple_regions': 1.0, 'erratic_movement': 0.5}
+============================================================

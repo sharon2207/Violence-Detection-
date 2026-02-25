@@ -1,0 +1,60 @@
+=== Violence Detection Log - 2026-01-29 12:59:29.382988 ===
+
+
+============================================================
+ALERT #1 - VIOLENCE DETECTED
+Time: 2026-01-29 12:59:39
+Frame: 188
+Violence Score: 0.76
+Intensity: 29863
+Rapid Movement: True
+Erratic Pattern: True
+Components: {'sustained_motion': 0.6, 'intensity': 0.9954316666666667, 'multiple_regions': np.float64(0.4222222222222222), 'erratic_movement': 1.0}
+============================================================
+
+============================================================
+ALERT #2 - VIOLENCE DETECTED
+Time: 2026-01-29 12:59:50
+Frame: 511
+Violence Score: 0.73
+Intensity: 20581
+Rapid Movement: True
+Erratic Pattern: True
+Components: {'sustained_motion': 0.7333333333333333, 'intensity': 0.6860216666666668, 'multiple_regions': np.float64(0.5333333333333333), 'erratic_movement': 1.0}
+============================================================
+
+============================================================
+ALERT #3 - VIOLENCE DETECTED
+Time: 2026-01-29 13:01:35
+Frame: 3642
+Violence Score: 0.75
+Intensity: 29826
+Rapid Movement: True
+Erratic Pattern: False
+Components: {'sustained_motion': 0.6666666666666666, 'intensity': 0.9942150000000001, 'multiple_regions': np.float64(0.37777777777777777), 'erratic_movement': 0.875}
+============================================================
+
+============================================================
+ALERT #4 - VIOLENCE DETECTED
+Time: 2026-01-29 13:03:37
+Frame: 7247
+Violence Score: 0.71
+Intensity: 17638
+Rapid Movement: True
+Erratic Pattern: True
+Components: {'sustained_motion': 0.8, 'intensity': 0.5879233333333334, 'multiple_regions': np.float64(0.4666666666666666), 'erratic_movement': 1.0}
+============================================================
+
+============================================================
+ALERT #5 - VIOLENCE DETECTED
+Time: 2026-01-29 13:03:51
+Frame: 7638
+Violence Score: 0.74
+Intensity: 14992
+Rapid Movement: True
+Erratic Pattern: True
+Components: {'sustained_motion': 0.9333333333333333, 'intensity': 0.4997333333333333, 'multiple_regions': np.float64(0.5555555555555556), 'erratic_movement': 1.0}
+============================================================
+
+=== Session ended - 2026-01-29 13:16:13.487339 ===
+Total alerts: 5

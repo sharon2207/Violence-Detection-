@@ -1,0 +1,14 @@
+=== Violence Detection Log - 2026-02-17 20:08:23.088844 ===
+
+
+============================================================
+ALERT #1 - VIOLENCE DETECTED
+Time: 2026-02-17 20:08:48
+Frame: 106
+Violence Score: 0.66
+People: 1
+Reason: impact detected + chaotic movement
+============================================================
+
+=== Session ended - 2026-02-17 20:09:15.835646 ===
+Total alerts: 1

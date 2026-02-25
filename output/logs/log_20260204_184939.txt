@@ -1,0 +1,5 @@
+=== Violence Detection Log - 2026-02-04 18:49:39.563496 ===
+
+
+=== Session ended - 2026-02-04 18:50:00.950936 ===
+Total alerts: 0

@@ -1,0 +1,50 @@
+=== Violence Detection Log - 2026-02-18 10:59:56.888524 ===
+
+
+============================================================
+ALERT #1 - VIOLENCE DETECTED
+Time: 2026-02-18 11:00:36
+Frame: 141
+Violence Score: 0.60
+People: 2
+Reason: 3 indicators: fast movement + IMPACT + erratic
+============================================================
+
+============================================================
+ALERT #2 - VIOLENCE DETECTED
+Time: 2026-02-18 11:00:46
+Frame: 199
+Violence Score: 0.60
+People: 2
+Reason: 3 indicators: fast movement + IMPACT + erratic
+============================================================
+
+============================================================
+ALERT #3 - VIOLENCE DETECTED
+Time: 2026-02-18 11:01:02
+Frame: 292
+Violence Score: 0.62
+People: 3
+Reason: 4 indicators: close contact + fast movement + aggressive
+============================================================
+
+============================================================
+ALERT #4 - VIOLENCE DETECTED
+Time: 2026-02-18 11:01:13
+Frame: 353
+Violence Score: 0.63
+People: 2
+Reason: 4 indicators: fast movement + aggressive + IMPACT
+============================================================
+
+============================================================
+ALERT #5 - VIOLENCE DETECTED
+Time: 2026-02-18 11:01:26
+Frame: 430
+Violence Score: 0.66
+People: 1
+Reason: 4 indicators: fast movement + IMPACT + aggressive
+============================================================
+
+=== Session ended - 2026-02-18 11:01:40.194909 ===
+Total alerts: 5

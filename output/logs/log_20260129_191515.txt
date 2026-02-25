@@ -1,0 +1,65 @@
+=== Violence Detection Log - 2026-01-29 19:15:15.437917 ===
+
+
+============================================================
+ALERT #1 - VIOLENCE DETECTED
+Time: 2026-01-29 19:15:18
+Frame: 57
+Violence Score: 0.71
+People Detected: 1
+Intensity: 27924
+Rapid Movement: True
+Erratic Pattern: False
+Components: {'sustained_motion': 0.5333333333333333, 'intensity': 0.9308, 'multiple_regions': np.float64(0.6222222222222222), 'erratic_movement': 0.75}
+============================================================
+
+============================================================
+ALERT #2 - VIOLENCE DETECTED
+Time: 2026-01-29 19:15:20
+Frame: 97
+Violence Score: 0.74
+People Detected: 1
+Intensity: 28463
+Rapid Movement: True
+Erratic Pattern: False
+Components: {'sustained_motion': 0.6, 'intensity': 0.9487733333333334, 'multiple_regions': np.float64(0.6444444444444445), 'erratic_movement': 0.75}
+============================================================
+
+============================================================
+ALERT #3 - VIOLENCE DETECTED
+Time: 2026-01-29 19:15:37
+Frame: 301
+Violence Score: 0.71
+People Detected: 1
+Intensity: 12833
+Rapid Movement: True
+Erratic Pattern: False
+Components: {'sustained_motion': 1.0, 'intensity': 0.42778166666666667, 'multiple_regions': np.float64(0.5333333333333333), 'erratic_movement': 0.875}
+============================================================
+
+============================================================
+ALERT #4 - VIOLENCE DETECTED
+Time: 2026-01-29 19:15:40
+Frame: 337
+Violence Score: 0.70
+People Detected: 1
+Intensity: 18458
+Rapid Movement: True
+Erratic Pattern: False
+Components: {'sustained_motion': 0.9333333333333333, 'intensity': 0.6152533333333333, 'multiple_regions': np.float64(0.688888888888889), 'erratic_movement': 0.5}
+============================================================
+
+============================================================
+ALERT #5 - VIOLENCE DETECTED
+Time: 2026-01-29 19:15:48
+Frame: 432
+Violence Score: 0.78
+People Detected: 2
+Intensity: 31577
+Rapid Movement: True
+Erratic Pattern: False
+Components: {'sustained_motion': 0.8, 'intensity': 1.0, 'multiple_regions': np.float64(0.4444444444444444), 'erratic_movement': 0.75}
+============================================================
+
+=== Session ended - 2026-01-29 19:16:06.835905 ===
+Total alerts: 5

@@ -1,0 +1,14 @@
+=== Violence Detection Log - 2026-02-04 19:29:16.204120 ===
+
+
+============================================================
+ALERT #1 - VIOLENCE DETECTED
+Time: 2026-02-04 19:29:21
+Frame: 29
+Violence Score: 0.76
+People Detected: 1
+Intensity: 19453
+============================================================
+
+=== Session ended - 2026-02-04 19:29:36.366702 ===
+Total alerts: 1
