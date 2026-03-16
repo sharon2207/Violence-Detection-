@@ -18,6 +18,7 @@ from motion_detector import MotionDetector
 from person_detector import PersonDetector
 from alert_manager import AlertManager
 from smart_detector import RealAdvancedDetector
+from low_light_enhancer import LowLightEnhancer
 import config
 
 app = Flask(__name__)
@@ -48,6 +49,7 @@ class DetectionState:
         self.person_detector = None
         self.alert_manager = None
         self.advanced_detector = None  # NEW: Advanced violence analysis
+        self.enhancer = LowLightEnhancer(clip_limit=3.0, dark_threshold=80.0)
         
         # Current frame and stats
         self.current_frame = None
@@ -64,7 +66,8 @@ class DetectionState:
             'frame_count': 0,
             'motion_detected': False,
             'last_alert_time': None,
-            'video_source_type': 'camera'  # 'camera' or 'uploaded'
+            'video_source_type': 'camera',  # 'camera' or 'uploaded'
+            'low_light_active': False        # True when enhancer is boosting brightness
         }
         
         # Detection thread
@@ -251,7 +254,14 @@ def run_detection():
                 if state.stats['video_source_type'] == 'uploaded':
                     socketio.emit('video_ended', {'message': 'Video analysis complete'})
                 break
-            
+
+            # ── LOW-LIGHT ENHANCEMENT ──
+            # Applies CLAHE on the luminance channel when frame is dark.
+            # Works for both live webcam and uploaded video frames.
+            curr_frame = state.enhancer.enhance(curr_frame)
+            is_low_light = state.enhancer.is_low_light()
+            state.stats['low_light_active'] = is_low_light
+
             frame_count += 1
             
             # Quick exit check during processing
@@ -274,6 +284,41 @@ def run_detection():
             display_frame = curr_frame.copy()
             
             if state.mode == 'advanced' and state.person_detector:
+                # ── CAMERA TAMPERING DETECTION ──
+                # Check for camera covered (dark) or blinded (bright)
+                gray_frame = cv2.cvtColor(curr_frame, cv2.COLOR_BGR2GRAY)
+                avg_brightness = np.mean(gray_frame)
+                
+                is_tampered = False
+                tamper_reason = ""
+                if avg_brightness < 15:
+                    is_tampered = True
+                    tamper_reason = "CAMERA COVERED / BLOCKED"
+                elif avg_brightness > 245:
+                    is_tampered = True
+                    tamper_reason = "CAMERA BLINDED / SPRAYED"
+                
+                if is_tampered:
+                    cv2.putText(display_frame, tamper_reason, (30, 150),
+                               cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 0, 255), 4)
+                    
+                    if not getattr(state, 'tamper_alert_active', False):
+                        state.tamper_alert_active = True
+                        alert_data = {
+                            'time': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+                            'violence_score': 1.0, 
+                            'people_count': 0,
+                            'explanation': tamper_reason
+                        }
+                        socketio.emit('alert', alert_data)
+                        state.alert_manager.trigger_alert(
+                            frame_count, "CAMERA TAMPERING", 
+                            {'Reason': tamper_reason}
+                        )
+                        state.stats['total_alerts'] += 1
+                else:
+                    state.tamper_alert_active = False
+
                 # 2. YOLO FRAME SKIPPING
                 # only detect people every Nth frame to save massive CPU
                 skip_frames = getattr(config, 'YOLO_SKIP_FRAMES', 0)
@@ -292,10 +337,11 @@ def run_detection():
                     # Motion detection (always run but on small frame)
                     motion_detected, boxes, motion_mask = state.detector.detect_motion(prev_frame, curr_frame)
                     
-                    # AI Analysis
+                    # AI Analysis (pass raw frame so ML model can score it)
                     if state.advanced_detector:
                         violence_score, explanation = state.advanced_detector.analyze_violence(
-                            person_boxes, boxes, curr_frame.shape
+                            person_boxes, boxes, curr_frame.shape,
+                            current_frame=curr_frame
                         )
                     else:
                         violence_score, _ = state.detector.calculate_violence_score()
@@ -344,7 +390,8 @@ def run_detection():
                                (bar_x, bar_y - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
                     
                     # Check for violence alert - CATCH ALL TYPES
-                    alert_threshold = 0.60  # Lowered from 0.65 to catch more violence types
+                    # Use config threshold (elevator-tuned: 0.55)
+                    alert_threshold = getattr(config, 'VIOLENCE_SCORE_THRESHOLD', 0.60)
                     if violence_score >= alert_threshold:
                         # FLASHING RED BACKGROUND
                         if frame_count % 10 < 5:  # Flash every 5 frames
@@ -417,11 +464,19 @@ def run_detection():
             timestamp = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
             cv2.putText(display_frame, timestamp, (display_frame.shape[1] - 250, 30),
                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
-            
+
             # Add source type indicator
-            source_text = "📹 Live Camera" if state.stats['video_source_type'] == 'camera' else "📁 Uploaded Video"
+            source_text = "Live Camera" if state.stats['video_source_type'] == 'camera' else "Uploaded Video"
             cv2.putText(display_frame, source_text, (30, display_frame.shape[0] - 20),
                        cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
+
+            # Low-light indicator overlay
+            if state.stats.get('low_light_active', False):
+                avg_b = state.enhancer.get_avg_brightness()
+                ll_text = f"LOW-LIGHT ENHANCE ON (brightness={avg_b:.0f})"
+                cv2.putText(display_frame, ll_text,
+                            (30, display_frame.shape[0] - 45),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 220, 255), 1)
             
             # Update alert recording
             state.alert_manager.update_recording(display_frame)
@@ -508,4 +563,4 @@ if __name__ == '__main__':
     print("\n Press Ctrl+C to stop the server")
     print("="*60 + "\n")
     
-    socketio.run(app, host='0.0.0.0', port=5000, debug=False)
+    socketio.run(app, host='0.0.0.0', port=5000, debug=False, allow_unsafe_werkzeug=True)

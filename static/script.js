@@ -64,12 +64,16 @@ tabBtns.forEach(btn => {
 videoUpload.addEventListener('change', (e) => {
     const file = e.target.files[0];
     if (file) {
-        if (fileName) {
-            fileName.textContent = file.name;
+        // Fetch elements dynamically in case of caching issues
+        const fNameEl = document.getElementById('fileName');
+        const rUploadBtn = document.getElementById('uploadBtn');
+        
+        if (fNameEl) {
+            fNameEl.textContent = file.name;
         }
         selectedVideoFile = file;
-        if (uploadBtn) {
-            uploadBtn.style.display = 'block';
+        if (rUploadBtn) {
+            rUploadBtn.style.display = 'block';
         }
     }
 });
@@ -106,10 +110,12 @@ if (uploadZone) {
     });
 }
 
-// Upload button (only if it exists in template)
-if (uploadBtn) {
-    uploadBtn.addEventListener('click', uploadVideo);
-}
+// Upload button (using event delegation since it might be re-rendered)
+document.addEventListener('click', (e) => {
+    if (e.target && e.target.id === 'uploadBtn') {
+        uploadVideo();
+    }
+});
 
 // Socket.IO Events
 socket.on('connect', () => {
@@ -176,7 +182,8 @@ async function uploadVideo() {
     formData.append('video', selectedVideoFile);
 
     uploadProgress.style.display = 'block';
-    uploadBtn.disabled = true;
+    const rUploadBtn = document.getElementById('uploadBtn');
+    if (rUploadBtn) rUploadBtn.disabled = true;
 
     try {
         const xhr = new XMLHttpRequest();
@@ -194,38 +201,43 @@ async function uploadVideo() {
             if (xhr.status === 200) {
                 const response = JSON.parse(xhr.responseText);
                 if (response.status === 'success') {
-                    showMessage('Video uploaded! Starting analysis...', 'success');
-                    progressText.textContent = 'Upload complete! Starting analysis...';
+                    showMessage('Video uploaded successfully! Please click Start Analysis.', 'success');
+                    progressText.textContent = 'Upload complete! You can now start the analysis.';
 
-                    // AUTO-START ANALYSIS with uploaded video
+                    // DO NOT AUTO-START. Just switch to the library and prepare the state.
                     setTimeout(() => {
-                        selectedUploadedVideo = response.filepath;
-                        currentSourceType = 'library';
-
                         // Reset upload form
                         videoUpload.value = '';
-                        fileName.textContent = 'Choose video file...';
-                        uploadBtn.style.display = 'none';
+                        const fNameEl = document.getElementById('fileName');
+                        const rUploadBtn = document.getElementById('uploadBtn');
+                        if (fNameEl) fNameEl.textContent = 'Drop video here or click to browse';
+                        if (rUploadBtn) rUploadBtn.style.display = 'none';
                         uploadProgress.style.display = 'none';
                         progressFill.style.width = '0%';
                         selectedVideoFile = null;
 
-                        // Start analysis automatically
-                        startMonitoring();
+                        // Switch to library tab and auto-select
+                        switchTab('library');
+                        
+                        // Set the state so that clicking "Start Analysis" will use this video
+                        selectedUploadedVideo = response.filepath;
+                        currentSourceType = 'library';
+                        
+                        // Let the users click start manually
                     }, 1000);
                 } else {
                     showMessage(response.message, 'error');
-                    uploadBtn.disabled = false;
+                    if (rUploadBtn) rUploadBtn.disabled = false;
                 }
             } else {
                 showMessage('Upload failed', 'error');
-                uploadBtn.disabled = false;
+                if (rUploadBtn) rUploadBtn.disabled = false;
             }
         });
 
         xhr.addEventListener('error', () => {
             showMessage('Upload error', 'error');
-            uploadBtn.disabled = false;
+            if (rUploadBtn) rUploadBtn.disabled = false;
             uploadProgress.style.display = 'none';
         });
 
@@ -234,7 +246,7 @@ async function uploadVideo() {
 
     } catch (error) {
         showMessage('Error uploading video: ' + error.message, 'error');
-        uploadBtn.disabled = false;
+        if (typeof rUploadBtn !== 'undefined' && rUploadBtn) rUploadBtn.disabled = false;
         uploadProgress.style.display = 'none';
     }
 }
@@ -276,11 +288,8 @@ function selectUploadedVideo(filepath, button) {
     selectedUploadedVideo = filepath;
     currentSourceType = 'library';
 
-    // AUTO-START analysis
-    showMessage('Starting analysis...', 'success');
-    setTimeout(() => {
-        startMonitoring();
-    }, 500);
+    // Show a message, don't auto-start
+    showMessage('Video selected! Click "Start Analysis" to begin.', 'success');
 }
 
 async function startMonitoring() {

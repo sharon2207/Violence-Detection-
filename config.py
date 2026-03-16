@@ -1,9 +1,12 @@
 """
 Configuration file for Violence Detection System
-Adjust these parameters to fine-tune detection sensitivity
+Tuned for ELEVATOR / LIFT violence detection specifically.
 """
 
-# ===== CAMERA SETTINGS (OPTIMIZED FOR SPEED) =====
+# ===== DEPLOYMENT CONTEXT =====
+ELEVATOR_MODE = True  # Optimized for confined fixed-camera lift environments
+
+# ===== CAMERA SETTINGS =====
 CAMERA_ID = 0  # 0 for default webcam, or use video file path
 FRAME_WIDTH = 480  # Smaller = MUCH faster (was 640)
 FRAME_HEIGHT = 360
@@ -23,18 +26,21 @@ MIN_CONTOUR_AREA = 2000  # Smaller for faster (was 3000)
 DILATION_ITERATIONS = 1  # Minimal processing
 
 # ===== VIOLENCE DETECTION THRESHOLDS =====
-# Level 1: Basic motion counting
-MOTION_ALERT_THRESHOLD = 15  # Consecutive frames with motion
-STILL_RESET_THRESHOLD = 20   # Frames of stillness to reset
+# Elevator-specific: heuristic is tuned not to fire on casual proximity,
+# so we can use a lower threshold without excessive false positives.
+MOTION_ALERT_THRESHOLD  = 10    # Consecutive frames with motion (shorter for tight space)
+STILL_RESET_THRESHOLD   = 15    # Frames of stillness to reset
 
-# Level 2: Motion intensity analysis
-HIGH_INTENSITY_THRESHOLD = 30000  # High intensity motion area
-INTENSITY_ALERT_FRAMES = 10       # Consecutive high-intensity frames
+# Level 2: Motion intensity
+HIGH_INTENSITY_THRESHOLD  = 20000  # Lower threshold for confined space
+INTENSITY_ALERT_FRAMES    = 8      # Fewer frames needed in elevator
 
-# Level 3: Advanced pattern detection
-RAPID_MOVEMENT_THRESHOLD = 50    # Pixel displacement threshold
-ERRATIC_MOVEMENT_COUNT = 8       # Number of direction changes
-VIOLENCE_SCORE_THRESHOLD = 0.7   # 0-1 score for violence probability
+# Level 3: Core violence threshold
+# ELEVATOR NOTE: Lower than outdoor (0.70) because proximity penalty is removed.
+# The score will now genuinely reflect aggression, not mere closeness.
+RAPID_MOVEMENT_THRESHOLD   = 30    # Pixel displacement (smaller space)
+ERRATIC_MOVEMENT_COUNT     = 6
+VIOLENCE_SCORE_THRESHOLD   = 0.55  # Alert threshold — tuned for elevator (was 0.7)
 
 # ===== ALERT SETTINGS =====
 ALERT_COOLDOWN = 30  # Frames between repeated alerts

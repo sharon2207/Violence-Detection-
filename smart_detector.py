@@ -1,86 +1,205 @@
+import os
 import numpy as np
 from collections import deque
 import math
+import torch
+import torch.nn as nn
+import logging
+
+log = logging.getLogger(__name__)
+
+# ─────────────────────────────────────────────────────────────────
+# ML-BASED DETECTOR  (loads violence_model.pth when available)
+# ─────────────────────────────────────────────────────────────────
+
+MODEL_PATH = os.path.join(os.path.dirname(__file__), "violence_model.pth")
+_IMG_SIZE  = 112   # default; overridden from saved meta
+
+
+class _ViolenceMLP(nn.Module):
+    """Must match architecture in train_model.py."""
+    def __init__(self, input_dim=1280, hidden_dim=256, dropout=0.4):
+        super().__init__()
+        self.net = nn.Sequential(
+            nn.Linear(input_dim, hidden_dim),
+            nn.BatchNorm1d(hidden_dim),
+            nn.ReLU(),
+            nn.Dropout(dropout),
+            nn.Linear(hidden_dim, 64),
+            nn.BatchNorm1d(64),
+            nn.ReLU(),
+            nn.Dropout(dropout * 0.5),
+            nn.Linear(64, 2),
+        )
+
+    def forward(self, x):
+        return self.net(x)
+
+
+class ModelBasedDetector:
+    """
+    Loads the pre-trained MobileNetV2 + MLP model and scores individual frames.
+    If the model file doesn't exist the detector silently disables itself.
+    """
+
+    def __init__(self):
+        self.ready = False
+        self._load_model()
+
+    def _load_model(self):
+        if not os.path.exists(MODEL_PATH):
+            log.info(
+                "[ModelBasedDetector] violence_model.pth not found — "
+                "run train_model.py first. Falling back to heuristic-only mode."
+            )
+            return
+        try:
+            from torchvision import models, transforms
+            import torch.nn.functional as F
+
+            # ── rebuild feature extractor backbone ──
+            backbone = models.mobilenet_v2(
+                weights=models.MobileNet_V2_Weights.IMAGENET1K_V1
+            )
+            self._feat_ext = nn.Sequential(*list(backbone.children())[:-1])
+
+            # ── load saved package ──
+            pkg = torch.load(MODEL_PATH, map_location="cpu")
+
+            self._feat_ext.load_state_dict(pkg["feature_extractor_state"])
+            self._feat_ext.eval()
+
+            img_size = pkg.get("img_size", _IMG_SIZE)
+            self._transform = transforms.Compose([
+                transforms.ToPILImage(),
+                transforms.Resize((img_size, img_size)),
+                transforms.ToTensor(),
+                transforms.Normalize(
+                    mean=[0.485, 0.456, 0.406],
+                    std=[0.229, 0.224, 0.225]
+                ),
+            ])
+
+            self._mlp = _ViolenceMLP(input_dim=pkg.get("input_dim", 1280))
+            self._mlp.load_state_dict(pkg["mlp_state"])
+            self._mlp.eval()
+
+            self.ready = True
+            log.info("[ModelBasedDetector] Model loaded successfully from %s", MODEL_PATH)
+        except Exception as e:
+            log.error("[ModelBasedDetector] Failed to load model: %s", e)
+
+    @torch.no_grad()
+    def predict_frame(self, frame_bgr):
+        """
+        Score a single BGR frame (numpy HxWx3).
+        Returns float in [0, 1] = P(violence), or None if model not ready.
+        """
+        if not self.ready or frame_bgr is None:
+            return None
+        try:
+            import cv2
+            import torch.nn.functional as F
+            frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+            tensor = self._transform(frame_rgb).unsqueeze(0)       # (1,3,H,W)
+            feat   = self._feat_ext(tensor)                         # (1,1280,1,1)
+            feat   = feat.squeeze(-1).squeeze(-1)                   # (1,1280)
+            logits = self._mlp(feat)                                # (1,2)
+            prob   = F.softmax(logits, dim=1)[0, 1].item()          # P(violence)
+            return prob
+        except Exception:
+            return None
+
+
+# Singleton — shared across calls
+_model_detector = ModelBasedDetector()
 
 
 class RealAdvancedDetector:
     """
-    Advanced violence detector that uses person detections and motion data
-    to calculate a violence score. Optimized for accuracy and efficiency.
+    Violence detector tuned for ELEVATOR / LIFT environments.
+    
+    Key differences from general outdoor detection:
+    - People are ALWAYS in close proximity in elevators -> proximity alone
+      is NOT a violence signal -- we use SUDDEN MOTION as primary indicator.
+    - Space is tiny and fixed-camera -> body overlap is meaningful.
+    - No running/chasing possible -> speed only matters as BURST (sudden change).
+    - ML model is trusted more heavily (60%) in this consistent setting.
     """
 
     def __init__(self):
-        # Increased history for better temporal stability
-        self.score_history = deque(maxlen=15)
-        self.person_tracks = {}
-        self.frame_count = 0
-        self.last_clean_frame = 0
+        self.score_history      = deque(maxlen=12)   # Slightly shorter for quicker response
+        self.person_tracks      = {}
+        self.frame_count        = 0
+        self.last_clean_frame   = 0
+        # Store last N speed histories for sudden-burst detection
+        self._speed_baseline    = deque(maxlen=30)   # Rolling "normal" speed baseline
 
-    def analyze_violence(self, person_boxes, motion_boxes, frame_shape):
+    def analyze_violence(self, person_boxes, motion_boxes, frame_shape,
+                         current_frame=None):
         """
-        Main entry point for violence analysis.
-        Standardized to match app.py interface.
-        
-        Args:
-            person_boxes: list of dicts {'box': (x1, y1, x2, y2), 'confidence': c}
-            motion_boxes: list of (x, y, w, h)
-            frame_shape: (height, width, channels)
-        
-        Returns: 
-            final_score (float), explanation (str)
+        Elevator-context violence analysis.
+
+        In a lift:
+        - Proximity is always high → discount it heavily
+        - Sudden movements are the key violence signal
+        - Bounding box overlap (physical struggle) is very meaningful
+        - Speed BURST (sudden change from baseline) matters more than raw speed
+
+        Returns: final_score (float 0-1), explanation (str)
         """
         self.frame_count += 1
-        
-        # Periodic cleanup of old tracks (every 300 frames)
+
         if self.frame_count - self.last_clean_frame > 300:
             self._cleanup_tracks()
 
-        # Update person tracking
         self._update_tracks(person_boxes)
 
-        # Calculate component scores
+        # ── Component scores ──
         scores = {
-            "proximity": self._check_proximity(person_boxes),
-            "speed": self._check_speed(person_boxes),
-            "persistence": self._check_persistence(),
-            "motion_intensity": self._check_motion_intensity(motion_boxes, frame_shape),
-            "interaction": self._check_interaction(person_boxes),
+            "interaction":     self._check_interaction(person_boxes),       # Physical overlap — KEY
+            "sudden_motion":   self._check_sudden_motion(person_boxes),     # Burst movement — KEY  
+            "fall_collapse":   self._check_fall_collapse(person_boxes),     # Falling down/collapsed
+            "erratic_motion":  self._check_erratic_motion(person_boxes),    # Chaotic direction changes
+            "motion_area":     self._check_motion_intensity(motion_boxes, frame_shape),
+            "persistence":     self._check_persistence(),
+            "proximity":       self._check_proximity(person_boxes),         # De-weighted
         }
 
-        # PENALIZE SPEED IF NO PROXIMITY (Distinguish running from fighting)
-        # If people are far apart, high speed is likely just running or walking fast.
-        # We scale the speed score by how close/interactive the people are.
-        raw_speed_score = scores["speed"]
-        proximity_factor = max(scores["proximity"], scores["interaction"])
-        
-        # If no proximity/interaction, reduce speed contribution significantly
-        if proximity_factor < 0.3:
-            scores["speed"] = raw_speed_score * 0.2
-        elif proximity_factor < 0.6:
-            scores["speed"] = raw_speed_score * 0.6
-        # Otherwise keep the full speed score (likely a collision or chase)
-
-        # Weighted combination favoring interaction and speed
-        # Interaction is key: physical contact is high risk
-        base_score = (
-            scores["interaction"] * 0.40 +
-            scores["speed"] * 0.25 +
-            scores["proximity"] * 0.15 +
-            scores["persistence"] * 0.10 +
-            scores["motion_intensity"] * 0.10
+        # ── Elevator-specific heuristic weights ──
+        heuristic_score = (
+            scores["interaction"]    * 0.25 +   # physical struggle
+            scores["sudden_motion"]  * 0.25 +   # striking/shoving
+            scores["fall_collapse"]  * 0.20 +   # someone went down
+            scores["erratic_motion"] * 0.15 +   # wrestling/chaotic
+            scores["motion_area"]    * 0.10 +   #
+            scores["persistence"]    * 0.05 +   # 
+            scores["proximity"]      * 0.00     # Ignored in elevator context
         )
 
-        # Apply a boost if multiple conditions are met strongly
-        if scores["interaction"] > 0.7 and scores["speed"] > 0.6:
-            base_score = min(1.0, base_score * 1.2)
+        # Boosts for combined severe rules
+        if scores["fall_collapse"] > 0.8:
+            heuristic_score = max(heuristic_score, 0.85) # Falling is critical
+        
+        if scores["interaction"] > 0.6 and scores["sudden_motion"] > 0.6:
+            heuristic_score = min(1.0, heuristic_score * 1.30)
+
+
+        # ── Blend with ML model score ──
+        # In a fixed camera / consistent setting, ML is more reliable → 60% weight
+        ml_prob = _model_detector.predict_frame(current_frame) \
+                  if current_frame is not None else None
+
+        if ml_prob is not None:
+            base_score = 0.40 * heuristic_score + 0.60 * ml_prob
+            mode_tag   = "ML+Heuristic[Elevator]"
+        else:
+            base_score = heuristic_score
+            mode_tag   = "Heuristic[Elevator]"
 
         self.score_history.append(base_score)
-        
-        # Use simple moving average for smoother score
         final_score = float(np.mean(self.score_history))
-        
-        # Generate explanation based on top contributors
-        explanation = self._generate_explanation(scores)
+        explanation = self._generate_explanation(scores, mode_tag)
 
         return round(final_score, 3), explanation
 
@@ -95,6 +214,7 @@ class RealAdvancedDetector:
             w = box[2] - box[0]
             h = box[3] - box[1]
             diag = math.sqrt(w**2 + h**2)
+            aspect_ratio = float(w) / max(float(h), 1.0)
             
             # Find best matching existing track
             best_id = None
@@ -114,23 +234,23 @@ class RealAdvancedDetector:
                 self.person_tracks[best_id] = {
                     "positions": deque(maxlen=20),
                     "normalized_speeds": deque(maxlen=20),
+                    "aspect_ratios": deque(maxlen=20),
                     "last_seen": self.frame_count,
                     "avg_diag": diag
                 }
             
             track = self.person_tracks[best_id]
             
-            # Calculate speed normalized by person size
+            # Calculate speed and direction changes
             if len(track["positions"]) > 0:
                 p1 = track["positions"][-1]
                 dist = math.sqrt((cx - p1[0])**2 + (cy - p1[1])**2)
-                # Normalize by person's diagonal to handle distance from camera
                 norm_speed = dist / max(track["avg_diag"], 10)
                 track["normalized_speeds"].append(norm_speed)
             
             track["positions"].append((cx, cy))
+            track["aspect_ratios"].append(aspect_ratio)
             track["last_seen"] = self.frame_count
-            # Rolling average of size for better normalization
             track["avg_diag"] = track["avg_diag"] * 0.9 + diag * 0.1
             curr_frame_tracks.append(best_id)
 
@@ -173,22 +293,122 @@ class RealAdvancedDetector:
         return 0.0
 
     def _check_speed(self, person_boxes):
-        """Check for high-speed movement relative to person size"""
+        """Check for high-speed movement — kept for backward compatibility."""
         if not self.person_tracks:
             return 0.0
-
         max_norm_speed = 0
         for pid in self.person_tracks:
             speeds = self.person_tracks[pid]["normalized_speeds"]
             if speeds:
-                # Use 90th percentile to ignore noise
                 max_norm_speed = max(max_norm_speed, np.percentile(speeds, 90))
-
-        # 0.15 person-diagonals per frame is very fast
         if max_norm_speed > 0.15: return 1.0
         if max_norm_speed > 0.10: return 0.7
         if max_norm_speed > 0.05: return 0.3
         return 0.0
+
+    def _check_sudden_motion(self, person_boxes):
+        """
+        Elevator-specific: detect SUDDEN speed BURSTS vs the rolling baseline.
+        In a lift people are normally stationary or barely moving.
+        A sudden spike (e.g., someone shoved) is a strong violence signal.
+        """
+        if not self.person_tracks:
+            return 0.0
+
+        # Current max normalised speed across all tracked persons
+        current_speeds = []
+        for pid, track in self.person_tracks.items():
+            speeds = track["normalized_speeds"]
+            if len(speeds) >= 2:
+                # Recent speed = last 3 frames average
+                recent = list(speeds)[-3:]
+                current_speeds.append(np.mean(recent))
+
+        if not current_speeds:
+            return 0.0
+
+        current_max = max(current_speeds)
+
+        # Maintain a rolling baseline of "calm" speed in this elevator
+        self._speed_baseline.append(current_max)
+
+        if len(self._speed_baseline) < 10:
+            # Not enough history yet — fall back to absolute threshold
+            if current_max > 0.12: return 1.0
+            if current_max > 0.07: return 0.5
+            return 0.0
+
+        baseline_avg = np.mean(list(self._speed_baseline)[:-3])   # exclude last 3 (the spike)
+        baseline_avg = max(baseline_avg, 0.01)                     # avoid division by zero
+
+        # Burst ratio: how many times faster than normal?
+        burst_ratio = current_max / baseline_avg
+
+        if burst_ratio > 4.0: return 1.0   # 4× faster than normal = very violent
+        if burst_ratio > 2.5: return 0.75
+        if burst_ratio > 1.8: return 0.40
+        return 0.0
+
+    def _check_fall_collapse(self, person_boxes):
+        """
+        Detects if someone falls down or is pushed to the floor.
+        A standing person has aspect ratio w/h < 1.0.
+        A fallen person has aspect ratio w/h > 1.2 (wide).
+        Also checks if center Y rapidly increases (moving down).
+        """
+        if not self.person_tracks:
+            return 0.0
+            
+        max_fall_score = 0.0
+        
+        for pid, track in self.person_tracks.items():
+            ratios = list(track.get("aspect_ratios", []))
+            positions = list(track["positions"])
+            
+            if len(ratios) >= 5 and len(positions) >= 5:
+                # Check aspect ratio change
+                old_ratio = np.mean(ratios[:2])
+                new_ratio = np.mean(ratios[-2:])
+                
+                # Check Y drop
+                old_y = np.mean([p[1] for p in positions[:2]])
+                new_y = np.mean([p[1] for p in positions[-2:]])
+                y_drop = new_y - old_y # positive = moved down screen
+                
+                if new_ratio > 1.3 and old_ratio < 0.9:
+                    max_fall_score = max(max_fall_score, 1.0) # Clear fall
+                elif new_ratio > 1.1 or y_drop > 40:
+                    max_fall_score = max(max_fall_score, 0.6) # Possible fall/collapse
+                    
+        return max_fall_score
+
+    def _check_erratic_motion(self, person_boxes):
+        """
+        Detects erratic motion (chaotic direction changes) typical of wrestling/struggle.
+        """
+        if not self.person_tracks:
+            return 0.0
+            
+        max_erratic_score = 0.0
+        
+        for pid, track in self.person_tracks.items():
+            pos = list(track["positions"])
+            if len(pos) >= 8:
+                # Count sharp direction changes in X or Y axis
+                direction_changes = 0
+                for i in range(2, len(pos)):
+                    dx1, dy1 = pos[i-1][0] - pos[i-2][0], pos[i-1][1] - pos[i-2][1]
+                    dx2, dy2 = pos[i][0] - pos[i-1][0], pos[i][1] - pos[i-1][1]
+                    
+                    # Sign change in either axis = direction change
+                    if (dx1 * dx2 < 0 and abs(dx1) > 2 and abs(dx2) > 2) or \
+                       (dy1 * dy2 < 0 and abs(dy1) > 2 and abs(dy2) > 2):
+                        direction_changes += 1
+                
+                if direction_changes >= 4: max_erratic_score = max(max_erratic_score, 1.0)
+                elif direction_changes >= 2: max_erratic_score = max(max_erratic_score, 0.5)
+                
+        return max_erratic_score
 
     def _check_interaction(self, person_boxes):
         """Detect Bounding Box overlap - a strong indicator of physical contact"""
@@ -238,19 +458,29 @@ class RealAdvancedDetector:
         recent = list(self.score_history)[-5:]
         return 1.0 if np.mean(recent) > 0.4 else 0.0
 
-    def _generate_explanation(self, scores):
-        """Human readable explanation of why the score is what it is"""
-        if scores["interaction"] > 0.6 and scores["speed"] > 0.6:
-            return "Physical interaction with high-speed movement"
-        if scores["interaction"] > 0.8:
-            return "Extreme physical proximity/overlap"
-        if scores["speed"] > 0.8:
-            return "Rapid aggressive movement detected"
-        if scores["proximity"] > 0.8 and scores["motion_intensity"] > 0.5:
-            return "Crowded motion in close proximity"
-        
-        # Default components
+    def _generate_explanation(self, scores, mode_tag="Heuristic[Elevator]"):
+        """Elevator-context explanation of why the score is what it is"""
+        interaction   = scores.get("interaction", 0)
+        sudden_motion = scores.get("sudden_motion", 0)
+        fall_collapse = scores.get("fall_collapse", 0)
+        erratic_motion= scores.get("erratic_motion", 0)
+        motion_area   = scores.get("motion_area", 0)
+
+        if fall_collapse > 0.8:
+            return f"Person collapsed or pushed to floor [{mode_tag}]"
+        if interaction > 0.6 and sudden_motion > 0.6:
+            return f"Physical struggle/hitting detected [{mode_tag}]"
+        if erratic_motion > 0.8:
+            return f"Erratic struggle/wrestling in lift [{mode_tag}]"
+        if interaction > 0.8:
+            return f"Bodies overlapping — physical contact [{mode_tag}]"
+        if sudden_motion > 0.8:
+            return f"Sudden aggressive pushing/shoved [{mode_tag}]"
+        if motion_area > 0.5 and interaction > 0.4:
+            return f"Chaotic motion with contact in lift [{mode_tag}]"
+
+        # Default — top contributing factor
         major = sorted(scores.items(), key=lambda x: x[1], reverse=True)[0]
         if major[1] > 0.5:
-            return f"Heightened {major[0]} detected"
-        return "Normal activity"
+            return f"Elevated {major[0]} in elevator [{mode_tag}]"
+        return f"Normal elevator activity [{mode_tag}]"

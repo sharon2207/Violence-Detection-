@@ -96,8 +96,9 @@
                                 <input type="file" id="videoUpload" accept="video/*" hidden>
                                 <div class="upload-content">
                                     <div class="upload-icon">📁</div>
-                                    <p class="upload-text">Drop video here or click to browse</p>
+                                    <p class="upload-text" id="fileName">Drop video here or click to browse</p>
                                     <p class="upload-hint">MP4, AVI, MOV, MKV (Max 500MB)</p>
+                                    <button id="uploadBtn" class="btn btn-primary" style="display: none; margin-top: 15px;">Upload Selected Video</button>
                                 </div>
                                 <div id="uploadProgress" class="upload-progress" style="display: none;">
                                     <div class="progress-bar">
